@@ -72,6 +72,12 @@ never moves, renames or modifies your files.
 4. Drag **Galleria.app** into the **Applications** folder.
 5. Eject the DMG and launch Galleria from Applications (or Spotlight).
 
+Or with Homebrew:
+
+```bash
+brew install --cask nileshsolanki38-lab/tap/galleria
+```
+
 > **First launch:** macOS may say the developer can't be verified. Right-click **Galleria** → **Open** → **Open**.
 > This is a one-time step because the app is ad-hoc signed (no paid Apple certificate yet) — see [FAQ](#-faq).
 
