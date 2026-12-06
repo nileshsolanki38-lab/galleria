@@ -12,3 +12,6 @@ xcuserdata/
 
 # QA scratch
 .qa_tmp/
+
+# Internal launch strategy (not for the public repo)
+docs/launch/

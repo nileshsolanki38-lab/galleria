@@ -1,58 +1,70 @@
 <p align="center">
-  <img src="docs/images/app-icon-256.png" alt="Galleria icon" width="128" />
+  <img src="docs/images/app-icon-256.png" alt="Galleria icon" width="120" />
 </p>
 
 <h1 align="center">Galleria</h1>
 
 <p align="center">
-  <strong>A Picasa-style, folder-based photo library for macOS.</strong><br/>
-  Fast, private, open-source photo manager and image viewer: instant folder library, non-destructive photo editor with presets, offline AI background remover, collage maker, face detection and a places map — 100 % on your Mac.<br/>
-  Free · Offline · No account · No import step · Nothing ever copied, moved or renamed.<br/>
-  <sub>macOS 14 · Swift · SwiftUI · photo organizer · photo gallery · image editor · background removal · privacy-first · local-first</sub>
-</p>
-
-<p align="center">
-  <a href="https://github.com/nileshsolanki38-lab/galleria/actions/workflows/build.yml">
-    <img src="https://github.com/nileshsolanki38-lab/galleria/actions/workflows/build.yml/badge.svg" alt="Build" />
-  </a>
-  <img src="https://img.shields.io/badge/platform-macOS%2014%2B-blue" alt="macOS 14+" />
-  <img src="https://img.shields.io/badge/swift-6-orange" alt="Swift 6" />
-  <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License" />
-  <img src="https://img.shields.io/github/stars/nileshsolanki38-lab/galleria?style=social" alt="Stars" />
+  <strong>Picasa is gone. This is the photo manager I built to take its place.</strong><br/>
+  A fast, private, folder-based photo library for macOS — real non-destructive editing,<br/>
+  one-click offline background removal, and a collage maker. Free and open source.
 </p>
 
 <p align="center">
   <a href="https://github.com/nileshsolanki38-lab/galleria/releases/latest">
-    <img src="https://img.shields.io/github/v/release/nileshsolanki38-lab/galleria?label=Download&color=brightgreen" alt="Download" />
-  </a>
-  <a href="https://github.com/nileshsolanki38-lab/galleria/releases">
-    <img src="https://img.shields.io/github/downloads/nileshsolanki38-lab/galleria/total?label=DMG%20downloads&color=brightgreen" alt="Downloads" />
+    <img src="https://img.shields.io/badge/Download_for_macOS-Galleria.dmg-2ea44f?style=for-the-badge&logo=apple&logoColor=white" alt="Download Galleria for macOS" />
   </a>
 </p>
 
 <p align="center">
-  <a href="#-quick-start">Quick start</a> ·
-  <a href="#-features">Features</a> ·
+  <sub>macOS 14+ · Apple Silicon · ~3 MB · MIT · no account, no cloud, no telemetry</sub>
+</p>
+
+<p align="center">
+  <a href="https://github.com/nileshsolanki38-lab/galleria/actions/workflows/build.yml"><img src="https://github.com/nileshsolanki38-lab/galleria/actions/workflows/build.yml/badge.svg" alt="Build" /></a>
+  <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License" />
+  <img src="https://img.shields.io/github/v/release/nileshsolanki38-lab/galleria?color=blue" alt="Latest release" />
+  <img src="https://img.shields.io/github/stars/nileshsolanki38-lab/galleria?style=social" alt="Stars" />
+</p>
+
+<p align="center">
+  <a href="#-install">Install</a> ·
   <a href="#-screenshots">Screenshots</a> ·
-  <a href="#-contributing">Contributing</a> ·
-  <a href="https://github.com/nileshsolanki38-lab/galleria/issues">Report a bug</a>
+  <a href="#-features">Features</a> ·
+  <a href="#-faq">FAQ</a> ·
+  <a href="#-contributing">Contributing</a>
 </p>
 
 ---
 
-## ✨ Why Galleria?
+![Galleria — grid, full-screen viewer, presets and background removal](screenshots/demo.gif)
 
-- 📂 **Folder-based, not import-based** — point it at `~/Pictures` and it indexes what's already there.
-- 🔒 **100 % offline & local** — no account, no cloud, no telemetry. Your photos never leave your Mac.
-- 🖼 **Non-destructive** — edits are JSON recipes in SQLite; the original file is never touched.
-- 🪶 **Lightweight** — Swift + SwiftUI + SQLite, zero third-party dependencies.
-- 🆓 **Free & open source** (MIT).
+## Why Galleria?
+
+**Your folders are the library.** Point it at `~/Pictures`, an external drive, or a card dump — it indexes
+what's already there. No import step, no second copy, no managed database you're afraid to touch. Galleria
+never moves, renames or modifies your files.
+
+|  | Photos.app | Finder / Preview | Galleria |
+|---|:---:|:---:|:---:|
+| Open any folder as a library | ✗ | bare viewer | ✓ |
+| Non-destructive photo editor | ✓ | ✗ | ✓ |
+| Works fully offline, no account | ✗ | ✓ | ✓ |
+| No import / no duplicate library | ✗ | ✓ | ✓ |
+| One-click background removal | ✗ | ✗ | ✓ |
+| Free & open source | ✗ | ✗ | ✓ |
+
+- 🔒 **100% local** — no account, no cloud, no telemetry. Your photos never leave your Mac.
+- 🖼 **Non-destructive** — every edit is a recipe stored in SQLite; originals are never touched, and edits bake in on export.
+- 🎨 **Not just a viewer** — presets, crop, markup, collage maker, duplicate finder, face grouping, a places map, batch tools, and offline Apple Vision background removal.
+- 🪶 **~3 MB, zero dependencies** — Swift + SwiftUI + SQLite. No Electron, no helper daemons.
+- 🆓 **MIT** — free forever. Fork it, ship it, embed it.
 
 ---
 
-## 📥 Download & install (no developer tools needed)
+## 📥 Install
 
-**For everyone** — no Xcode, no Terminal, no command line:
+**No Xcode, no Terminal, no command line:**
 
 1. Go to the [**Releases page**](https://github.com/nileshsolanki38-lab/galleria/releases/latest).
 2. Download **`Galleria.dmg`**.
@@ -60,7 +72,8 @@
 4. Drag **Galleria.app** into the **Applications** folder.
 5. Eject the DMG and launch Galleria from Applications (or Spotlight).
 
-> macOS may warn about an unidentified developer the first time — right-click → **Open** → **Open** to bypass (the app is ad-hoc signed). This only happens once.
+> **First launch:** macOS may say the developer can't be verified. Right-click **Galleria** → **Open** → **Open**.
+> This is a one-time step because the app is ad-hoc signed (no paid Apple certificate yet) — see [FAQ](#-faq).
 
 ---
 
@@ -133,15 +146,13 @@ open dist/Galleria.app
 
 ## 📸 Screenshots
 
-![Galleria demo — grid, full-screen viewer, presets and transparency checkerboard](screenshots/demo.gif)
+### Your folders, indexed in seconds
+![Photo library grid with month-by-month timeline scrubber](screenshots/grid.png)
 
-### Photo library (grid)
-![Photo library grid](screenshots/grid.png)
+### Viewer with non-destructive edits
+![Viewer with adjustments panel](screenshots/viewer.png)
 
-### Viewer with edits
-![Viewer with adjustments](screenshots/viewer.png)
-
-### Adjustments panel
+### Adjustments — light, colour, detail, filters
 ![Adjustments panel](screenshots/adjust.png)
 
 ### Collage maker
@@ -149,7 +160,8 @@ open dist/Galleria.app
 
 ---
 
-## What works today (P0)
+<details>
+<summary><strong>Full feature list — everything in the app, in detail</strong></summary>
 
 ### Library
 - **Folder-based indexing** — `Add Folder…` (⇧⌘O). Point at `~/Pictures`, `~/Desktop`, a card dump, anything.
@@ -311,6 +323,8 @@ open dist/Galleria.app
 | All above B5/C4/C5/C6/C8/D10/E1/F1 | done (top — Picasa Pro set) |
 | Automated blemish inpainting | not started — Red-eye assist + lighting cover most cases |
 
+</details>
+
 ---
 
 ## Layout
@@ -372,6 +386,35 @@ to a single Favorites result still showed “7 of 10”, and the filmstrip/scrol
 `testimages`. The bundled `AppIcon.icns` is present and 1024 px;
 every pixel inside its rounded tile is opaque with no flat background border. Viewer chrome, filmstrip
 and filename captions were checked via the accessibility tree.
+
+---
+
+## ❓ FAQ
+
+**Is it really free?**
+Yes — MIT licensed, no paid tier, no trial, no "pro" upsell. The whole source is in this repo.
+
+**Will it touch or move my photos?**
+No. Galleria only reads the folders you add. It writes exports to `~/Pictures/Galleria Exports` and nothing else.
+Edits live in its own database, so the original file is byte-for-byte unchanged.
+
+**Why does macOS warn on first launch?**
+The app is ad-hoc signed, not notarized with a paid Apple Developer certificate.
+Right-click → **Open** → **Open** once, and macOS remembers. (Notarization is on the roadmap.)
+
+**Does it replace Photos.app?**
+No. Photos is a synced, cloud-backed library. Galleria is a folder browser for people who keep their
+photos as files — on a Mac, an external drive, or a NAS.
+
+**Where is my data stored?**
+`~/Library/Application Support/Galleria/library.sqlite` and a thumbnail cache in
+`~/Library/Caches/Galleria`. Delete both to start fresh; your photos are untouched.
+
+**Which Macs are supported?**
+macOS 14 Sonoma or newer, Apple Silicon. Intel builds aren't shipped yet.
+
+**Is there an iPhone or Windows version?**
+No — macOS only, by design.
 
 ---
 
