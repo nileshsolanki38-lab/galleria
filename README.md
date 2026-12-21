@@ -281,6 +281,10 @@ open dist/Galleria.app
 - **Remove Background (PhotoRoom-style):** select photo(s) in the grid → right-click → *Remove Background…*, or in the viewer *Adjust → Remove Background*. The subject is cut out instantly with Apple's offline Vision AI, then choose **transparent / white / black / custom** background and *Save to Library* — cutouts land in the watched `Galleria Exports` folder and appear automatically. Multi-select processes the whole batch. Your photos never leave the Mac.
 - **Presets:** Adjust → *Presets* — 12 curated looks (Punchy, Portrait Glow, Golden Hour, Moody Film, …) with live thumbnails of the current photo; save your own adjustment settings as a named preset and reapply them on any photo.
 - **Numeric adjustments:** every slider also has a type-in value field — enter an exact exposure, contrast, warmth etc. instead of dragging.
+- **Collapsible adjust panel:** Presets / Save / Light / Color are on top, everything else (Detail, Filters, Tools, Crop…) folds behind chevron arrows — less scrolling.
+- **Undo / redo:** ⌘Z / ⇧⌘Z or the arrows beside Adjust — slider drags are grouped so one drag = one undo step.
+- **Save adjusted copies:** *Save Copy…*, *Save to Library*, *Replace Original…* (keeps a backup) and *Reset All* are always pinned at the bottom of the panel.
+- **Resize:** quick sizes (4K / Full HD / Social / Email), scale %, link icon for proportions, live preview, Save Copy / Save to Library.
 - **Copy/Paste style:** Adjust → *Copy style / Paste* — copy the full adjustment recipe to another photo.
 
 ### Collage maker (F1 done — Picasa-style)

@@ -110,15 +110,32 @@ struct ResizeSheet: View {
     let photoID: Int64
     @State private var widthText = ""
     @State private var heightText = ""
+    @State private var percentText = "100"
     @State private var proportional = true
     @State private var status = ""
     @State private var originalSize: CGSize = .zero
     @State private var preview: NSImage?
 
+    /// One-tap sizes for the most common exports, from the Photoshop/Preview
+    /// "Fit To" pattern. Width is the long side; height follows the ratio.
+    private struct SizePreset: Identifiable {
+        let id = UUID()
+        let name: String
+        let detail: String
+        let longSide: CGFloat
+    }
+
+    private let presets: [SizePreset] = [
+        SizePreset(name: "Original", detail: "Keep full size", longSide: 0),
+        SizePreset(name: "4K", detail: "3840 px — large print", longSide: 3840),
+        SizePreset(name: "Full HD", detail: "1920 px — video/web", longSide: 1920),
+        SizePreset(name: "Social", detail: "1080 px — posts & sharing", longSide: 1080),
+        SizePreset(name: "Email", detail: "800 px — small attachments", longSide: 800),
+    ]
     var photo: Photo? { library.photos.first { $0.id == photoID } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Label("Adjust Size", systemImage: "arrow.up.left.and.arrow.down.right")
                     .font(.title3.weight(.semibold))
@@ -129,35 +146,86 @@ struct ResizeSheet: View {
             if let p = photo {
                 Text("\(p.filename) — original \(Int(originalSize.width)) × \(Int(originalSize.height)) px")
                     .font(.caption).foregroundStyle(.secondary)
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Width (px)").font(.callout)
+
+                // Quick presets (Photoshop "Fit To" pattern)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Quick size").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    HStack(spacing: 5) {
+                        ForEach(presets) { preset in
+                            Button {
+                                applyPreset(preset)
+                            } label: {
+                                Text(preset.name).font(.caption2)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 4)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .help(preset.detail)
+                        }
+                    }
+                }
+
+                Divider().opacity(0.5)
+
+                // Dimensions with a real link icon for proportional lock.
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Width (px)").font(.caption)
                         TextField("Width", text: $widthText)
-                            .textFieldStyle(.roundedBorder).frame(width: 110).onChange(of: widthText) { _, _ in syncHeight() }
+                            .textFieldStyle(.roundedBorder).frame(width: 95)
+                            .onChange(of: widthText) { _, _ in syncFromWidth() }
                     }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Height (px)").font(.callout)
+                    Button {
+                        proportional.toggle()
+                    } label: {
+                        Image(systemName: proportional ? "link" : "link.badge.plus")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(proportional ? Color.accentColor : Color.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .frame(width: 24, height: 24)
+                    .padding(.top, 17)
+                    .help(proportional ? "Proportions locked — click to unlock" : "Click to lock proportions")
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Height (px)").font(.caption)
                         TextField("Height", text: $heightText)
-                            .textFieldStyle(.roundedBorder).frame(width: 110).onChange(of: heightText) { _, _ in syncWidth() }
+                            .textFieldStyle(.roundedBorder).frame(width: 95)
+                            .onChange(of: heightText) { _, _ in syncFromHeight() }
                     }
-                    Toggle("Proportional", isOn: $proportional).toggleStyle(.switch).controlSize(.small)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Scale %").font(.caption)
+                        TextField("100", text: $percentText)
+                            .textFieldStyle(.roundedBorder).frame(width: 60)
+                            .onChange(of: percentText) { _, _ in syncFromPercent() }
+                    }
                 }
-                Picker("Resample", selection: $status) { Text("Automatic (High)").tag("") }
-                    .labelsHidden()
+
                 if let preview {
-                    Image(nsImage: preview).resizable().aspectRatio(contentMode: .fit)
-                        .frame(maxHeight: 220).clipShape(RoundedRectangle(cornerRadius: 8))
+                    VStack(spacing: 2) {
+                        Image(nsImage: preview).resizable().aspectRatio(contentMode: .fit)
+                            .frame(maxHeight: 180).clipShape(RoundedRectangle(cornerRadius: 8))
+                        Text("Preview — \(widthText)×\(heightText) px").font(.caption2).foregroundStyle(.secondary)
+                    }
                 }
+
                 HStack {
-                    Button("Export Resized…") { doExport() }
-                        .buttonStyle(.borderedProminent).disabled(widthText.isEmpty || heightText.isEmpty)
-                    Spacer()
-                    Text(previewStatusText).font(.caption).foregroundStyle(.secondary)
+                    Button("Save Copy…") { doExport() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(widthText.isEmpty || heightText.isEmpty)
+                    Button("Save to Library") { saveToLibrary() }
+                        .buttonStyle(.bordered)
+                        .disabled(widthText.isEmpty || heightText.isEmpty)
+                        .help("Save into Galleria Exports — appears in the library automatically")
+                    Spacer(minLength: 0)
+                }
+                if !status.isEmpty {
+                    Text(status).font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
         .padding(20)
-        .frame(width: 440, height: 480)
+        .frame(width: 500, height: 560)
         .onAppear {
             guard let p = photo else { return }
             if p.width > 0 && p.height > 0 {
@@ -171,22 +239,49 @@ struct ResizeSheet: View {
         }
     }
 
-    private var previewStatusText: String {
-        if status.isEmpty { return "Preview updates on size change." }
-        return status
-    }
-
-    private func syncHeight() {
-        guard proportional, let w = Double(widthText), originalSize.width > 0 else { return }
-        let h = w * originalSize.height / originalSize.width
-        heightText = "\(Int(h.rounded()))"
+    private func applyPreset(_ preset: SizePreset) {
+        if preset.longSide == 0 {
+            widthText = "\(Int(originalSize.width))"
+            heightText = "\(Int(originalSize.height))"
+            percentText = "100"
+        } else {
+            let ratio = originalSize.height / max(originalSize.width, 1)
+            let w = preset.longSide
+            let h = w * ratio
+            if originalSize.width >= originalSize.height {
+                widthText = "\(Int(w.rounded()))"
+                heightText = "\(Int(h.rounded()))"
+            } else {
+                widthText = "\(Int(h.rounded()))"
+                heightText = "\(Int(w.rounded()))"
+            }
+            percentText = "\(Int((w / max(originalSize.width, 1) * 100).rounded()))"
+        }
         refreshPreview()
     }
 
-    private func syncWidth() {
-        guard proportional, let h = Double(heightText), originalSize.height > 0 else { return }
+    private func syncFromWidth() {
+        guard proportional, let w = Double(widthText), originalSize.width > 0, originalSize.height > 0 else { return }
+        let h = w * originalSize.height / originalSize.width
+        heightText = "\(Int(h.rounded()))"
+        percentText = "\(Int((w / originalSize.width * 100).rounded()))"
+        refreshPreview()
+    }
+
+    private func syncFromHeight() {
+        guard proportional, let h = Double(heightText), originalSize.width > 0, originalSize.height > 0 else { return }
         let w = h * originalSize.width / originalSize.height
         widthText = "\(Int(w.rounded()))"
+        percentText = "\(Int((w / originalSize.width * 100).rounded()))"
+        refreshPreview()
+    }
+
+    private func syncFromPercent() {
+        guard let pct = Double(percentText), pct > 0 else { return }
+        let w = originalSize.width * pct / 100
+        let h = originalSize.height * pct / 100
+        widthText = "\(Int(w.rounded()))"
+        heightText = "\(Int(h.rounded()))"
         refreshPreview()
     }
 
@@ -196,25 +291,45 @@ struct ResizeSheet: View {
         preview = ResizeHelper.resizedImage(path: p.path, recipe: recipe, maxPixel: 1200, targetWidth: w, targetHeight: h)
     }
 
+    private func resizedImage(maxPixel: CGFloat) -> NSImage? {
+        guard let p = photo, let w = Int(widthText), let h = Int(heightText) else { return nil }
+        let recipe = library.loadEdit(for: p.id)
+        return ResizeHelper.resizedImage(path: p.path, recipe: recipe, maxPixel: maxPixel, targetWidth: w, targetHeight: h)
+    }
+
     private func doExport() {
         guard let p = photo, let w = Int(widthText), let h = Int(heightText) else { return }
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true
-        panel.prompt = "Save Resized"
-        panel.message = "Choose a folder for the resized copy"
-        let pics = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]
-        panel.directoryURL = pics.appendingPathComponent("Galleria Exports", isDirectory: true)
-        guard panel.runModal() == .OK, let dest = panel.url ?? panel.directoryURL else { return }
-        try? FileManager.default.createDirectory(at: dest, withIntermediateDirectories: true)
-        let out = dest.appendingPathComponent("\(p.filename.replacingOccurrences(of: ".", with: "-"))-\(w)x\(h).jpg")
-        status = "Exporting…"
-        let recipe = library.loadEdit(for: p.id)
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\((p.filename as NSString).deletingPathExtension)-\(w)x\(h).png"
+        panel.allowedContentTypes = [.png, .jpeg]
+        panel.message = "Save the resized copy (original stays untouched)"
+        guard panel.runModal() == .OK, let out = panel.url else { return }
+        status = "Saving…"
+        let img = resizedImage(maxPixel: 6000)
         DispatchQueue.global(qos: .userInitiated).async {
-            if let img = ResizeHelper.resizedImage(path: p.path, recipe: recipe, maxPixel: 6000, targetWidth: w, targetHeight: h) {
-                let ok = Editor.writeImage(img, to: out)
-                DispatchQueue.main.async { status = ok ? "Saved \(out.lastPathComponent)" : "Export failed" }
-            } else {
-                DispatchQueue.main.async { status = "Resize failed" }
+            let ok = img.map { Editor.writeImage($0, to: out) } ?? false
+            DispatchQueue.main.async { status = ok ? "Saved \(out.lastPathComponent)" : "Save failed — check permissions" }
+        }
+    }
+
+    private func saveToLibrary() {
+        guard let p = photo, let w = Int(widthText), let h = Int(heightText) else { return }
+        let folder = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Galleria Exports", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let stem = (p.filename as NSString).deletingPathExtension
+        var out = folder.appendingPathComponent("\(stem)-\(w)x\(h).png")
+        var n = 1
+        while FileManager.default.fileExists(atPath: out.path) {
+            out = folder.appendingPathComponent("\(stem)-\(w)x\(h)-\(n).png")
+            n += 1
+        }
+        status = "Saving…"
+        let img = resizedImage(maxPixel: 6000)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let ok = img.map { Editor.writeImage($0, to: out) } ?? false
+            DispatchQueue.main.async {
+                status = ok ? "Saved to Galleria Exports — appears in library shortly" : "Save failed"
             }
         }
     }
@@ -342,6 +457,30 @@ struct RemoveBackgroundSheet: View {
                     .padding(6)
             }
         }
+        .overlay(alignment: .trailing) {
+            if photos.count > 1 {
+                HStack(spacing: 4) {
+                    Button { stepBatch(-1) } label: {
+                        Image(systemName: "chevron.left").font(.caption.weight(.bold))
+                    }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .disabled(indexInBatch <= 0)
+                    Button { stepBatch(1) } label: {
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold))
+                    }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .disabled(indexInBatch >= photos.count - 1)
+                }
+                .padding(.trailing, 6)
+            }
+        }
+    }
+
+    private func stepBatch(_ dir: Int) {
+        let idx = indexInBatch
+        let next = idx + dir
+        guard next >= 0, next < photos.count else { return }
+        currentID = photos[next].id
     }
 
     private var indexInBatch: Int {

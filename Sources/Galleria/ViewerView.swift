@@ -88,6 +88,29 @@ struct ViewerView: View {
     @State private var markupDraft: MarkupElement?
     @State private var markupDragStart: CGPoint?
     @State private var copiedStyle: String = ""
+
+    // Collapsible adjustment sections: main controls open by default, so the
+    // panel starts short and users expand only what they need.
+    @State private var openAdjustSections: Set<String> = ["presets", "light", "color"]
+    @State private var showReplaceConfirm = false
+    @State private var saveStatus = ""
+
+    // Undo / redo for edits. Slider drags are coalesced by time so one drag
+    // becomes one undo step, not dozens.
+    @State private var recipeHistory: [EditRecipe] = []
+    @State private var recipeRedo: [EditRecipe] = []
+    @State private var lastCommittedRecipe: EditRecipe = .identity
+    @State private var lastCommitTime: Date = .distantPast
+
+    private func sectionOpen(_ key: String) -> Binding<Bool> {
+        Binding(
+            get: { openAdjustSections.contains(key) },
+            set: { open in
+                if open { openAdjustSections.insert(key) }
+                else { openAdjustSections.remove(key) }
+            }
+        )
+    }
     @State private var slideshow = false
     @State private var slideshowTask: Task<Void, Never>?
 
@@ -240,6 +263,12 @@ struct ViewerView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Your current adjustments — not crop, straighten or markup — will be saved and can be applied to any photo.")
+        }
+        .alert("Replace Original?", isPresented: $showReplaceConfirm) {
+            Button("Replace", role: .destructive) { replaceOriginal() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Your edits will be baked permanently into the original file. A timestamped backup copy will be saved beside it first. Use Save Copy instead if you want to keep the original completely untouched.")
         }
         .onReceive(NotificationCenter.default.publisher(for: .galleriaShowShortcuts)) { _ in
             showShortcuts = true
@@ -1276,6 +1305,45 @@ struct ViewerView: View {
 
     // MARK: - Edit panel
 
+/// A collapsible section header with a chevron arrow. Main sections start
+/// expanded; everything else starts collapsed so the panel is short and the
+/// important controls stay on top without endless scrolling.
+private struct AdjustSection<Content: View>: View {
+    let title: String
+    @Binding var expanded: Bool
+    let content: Content
+
+    init(title: String, expanded: Binding<Bool>, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self._expanded = expanded
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 10)
+                    Text(title)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .textCase(.uppercase)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(expanded ? "Collapse \(title)" : "Expand \(title)")
+            if expanded { content }
+        }
+    }
+}
+
 /// A slider row whose value can also be typed in directly: the number beside
 /// the label is a small editable field (Return commits, focus-loss commits,
 /// values outside the range are clamped). Typing updates the same recipe value
@@ -1484,6 +1552,19 @@ private struct NumericSliderRow: View {
                 Label("Adjust", systemImage: "slider.horizontal.3")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
+                // Undo / redo beside the header controls — always visible.
+                Button { undoEdit() } label: {
+                    Image(systemName: "arrow.uturn.backward")
+                }
+                .buttonStyle(.plain)
+                .disabled(recipeHistory.isEmpty)
+                .help("Undo last edit (⌘Z)")
+                Button { redoEdit() } label: {
+                    Image(systemName: "arrow.uturn.forward")
+                }
+                .buttonStyle(.plain)
+                .disabled(recipeRedo.isEmpty)
+                .help("Redo last edit (⇧⌘Z)")
                 iconButton("xmark", help: "Close adjustments (E)") { showEdit = false }
             }
             .padding(.horizontal, 10)
@@ -1494,7 +1575,9 @@ private struct NumericSliderRow: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    presetsSection
+                    AdjustSection(title: "Presets", expanded: sectionOpen("presets")) {
+                        presetsSection
+                    }
 
                     Divider()
 
@@ -1505,7 +1588,7 @@ private struct NumericSliderRow: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .tint(isMarkup ? Color.accentColor : Color.clear)
+                    .tint(isMarkup ? Color.accentColor : nil)
 
                     if isMarkup {
                         HStack(spacing: 6) {
@@ -1558,65 +1641,71 @@ private struct NumericSliderRow: View {
 
                     Divider()
 
-                    Text("Light")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
-                    editSlider("Exposure", value: Binding(get: { recipe.exposure }, set: { recipe.exposure = $0 }), range: -2...2)
-                    editSlider("Fill light", value: Binding(get: { recipe.fillLight }, set: { recipe.fillLight = $0 }), range: -1...1)
-                    editSlider("Highlights", value: Binding(get: { recipe.highlights }, set: { recipe.highlights = $0 }), range: -1...1)
-                    editSlider("Shadows", value: Binding(get: { recipe.shadows }, set: { recipe.shadows = $0 }), range: -1...1)
-                    editSlider("Brightness", value: Binding(get: { recipe.brightness }, set: { recipe.brightness = $0 }), range: -1...1)
-                    editSlider("Contrast", value: Binding(get: { recipe.contrast }, set: { recipe.contrast = $0 }), range: -1...1)
-                    editSlider("Straighten", value: Binding(
-                        get: { recipe.straighten },
-                        set: { recipe.straighten = ($0 * 10).rounded() / 10 }), range: -8...8, format: "%+.1f", suffix: "°")
+                    AdjustSection(title: "Light", expanded: sectionOpen("light")) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            editSlider("Exposure", value: Binding(get: { recipe.exposure }, set: { recipe.exposure = $0 }), range: -2...2)
+                            editSlider("Fill light", value: Binding(get: { recipe.fillLight }, set: { recipe.fillLight = $0 }), range: -1...1)
+                            editSlider("Highlights", value: Binding(get: { recipe.highlights }, set: { recipe.highlights = $0 }), range: -1...1)
+                            editSlider("Shadows", value: Binding(get: { recipe.shadows }, set: { recipe.shadows = $0 }), range: -1...1)
+                            editSlider("Brightness", value: Binding(get: { recipe.brightness }, set: { recipe.brightness = $0 }), range: -1...1)
+                            editSlider("Contrast", value: Binding(get: { recipe.contrast }, set: { recipe.contrast = $0 }), range: -1...1)
+                            editSlider("Straighten", value: Binding(
+                                get: { recipe.straighten },
+                                set: { recipe.straighten = ($0 * 10).rounded() / 10 }), range: -8...8, format: "%+.1f", suffix: "°")
+                        }
+                    }
 
                     Divider()
 
-                    Text("Color")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
-                    editSlider("Warmth", value: Binding(get: { recipe.warmth }, set: { recipe.warmth = $0 }), range: -1...1)
-                    editSlider("Saturation", value: Binding(get: { recipe.saturation }, set: { recipe.saturation = $0 }), range: -1...1)
+                    AdjustSection(title: "Color", expanded: sectionOpen("color")) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            editSlider("Warmth", value: Binding(get: { recipe.warmth }, set: { recipe.warmth = $0 }), range: -1...1)
+                            editSlider("Saturation", value: Binding(get: { recipe.saturation }, set: { recipe.saturation = $0 }), range: -1...1)
+                        }
+                    }
 
                     Divider()
 
-                    Text("Detail")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
-                    editSlider("Sharpen", value: Binding(get: { recipe.sharpen }, set: { recipe.sharpen = $0 }), range: 0...1)
-                    editSlider("Vignette", value: Binding(get: { recipe.vignette }, set: { recipe.vignette = $0 }), range: 0...1)
+                    AdjustSection(title: "Detail", expanded: sectionOpen("detail")) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            editSlider("Sharpen", value: Binding(get: { recipe.sharpen }, set: { recipe.sharpen = $0 }), range: 0...1)
+                            editSlider("Vignette", value: Binding(get: { recipe.vignette }, set: { recipe.vignette = $0 }), range: 0...1)
+                        }
+                    }
 
                     Divider()
 
-                    Text("Filters")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(PhotoFilter.allCases, id: \.rawValue) { f in
-                                Button(f.displayName) {
-                                    recipe.filter = f
-                                    commit()
+                    AdjustSection(title: "Filters", expanded: sectionOpen("filters")) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(PhotoFilter.allCases, id: \.rawValue) { f in
+                                    Button(f.displayName) {
+                                        recipe.filter = f
+                                        commit()
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                    .tint(recipe.filter == f ? Color.accentColor : nil)
                                 }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                                .tint(recipe.filter == f ? .accentColor : Color.clear)
                             }
                         }
                     }
 
                     Divider()
 
-                    Text("Preview tools")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
-                    HStack(spacing: 6) {
-                        Button { showResize = true } label: {
-                            Label("Resize…", systemImage: "arrow.up.left.and.arrow.down.right")
-                        }
-                        Button { showInstantAlpha = true } label: {
-                            Label("Remove Background", systemImage: "wand.and.stars")
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    HStack(spacing: 6) {
+                    AdjustSection(title: "Preview tools", expanded: sectionOpen("previewtools")) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 6) {
+                                Button { showResize = true } label: {
+                                    Label("Resize…", systemImage: "arrow.up.left.and.arrow.down.right")
+                                }
+                                Button { showInstantAlpha = true } label: {
+                                    Label("Remove Background", systemImage: "wand.and.stars")
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            HStack(spacing: 6) {
                         Button {
                             copiedStyle = recipe.encoded
                             UserDefaults.standard.set(copiedStyle, forKey: "galleria.copiedStyle")
@@ -1634,15 +1723,17 @@ private struct NumericSliderRow: View {
                             Label("Paste", systemImage: "doc.on.clipboard")
                         }
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(copiedStyle.isEmpty && UserDefaults.standard.string(forKey: "galleria.copiedStyle") == nil)
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(copiedStyle.isEmpty && UserDefaults.standard.string(forKey: "galleria.copiedStyle") == nil)
+                        }
+                    }
 
                     Divider()
 
-                    Text("Smart tools")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
-                    Button {
+                    AdjustSection(title: "Smart tools", expanded: sectionOpen("smarttools")) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Button {
                         guard let p = photo else { return }
                         let path = p.path
                         DispatchQueue.global(qos: .userInitiated).async {
@@ -1665,17 +1756,21 @@ private struct NumericSliderRow: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
 
-                    Button {
-                        NotificationCenter.default.post(name: .galleriaCompare, object: nil)
-                    } label: {
-                        Label("Compare…", systemImage: "photo.on.rectangle.angled")
+                            Button {
+                                NotificationCenter.default.post(name: .galleriaCompare, object: nil)
+                            } label: {
+                                Label("Compare…", systemImage: "photo.on.rectangle.angled")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
 
                     Divider()
 
-                    HStack(spacing: 8) {
+                    AdjustSection(title: "Rotate & Flip", expanded: sectionOpen("rotate")) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 8) {
                         Button { rotate(90) } label: {
                             Label("Left", systemImage: "rotate.left")
                         }
@@ -1686,16 +1781,18 @@ private struct NumericSliderRow: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
 
-                    Toggle("Flip horizontally", isOn: Binding(
-                        get: { recipe.flipH },
-                        set: { recipe.flipH = $0; commit() }
-                    ))
+                            Toggle("Flip horizontally", isOn: Binding(
+                                get: { recipe.flipH },
+                                set: { recipe.flipH = $0; commit() }
+                            ))
+                        }
+                    }
 
                     Divider()
 
-                    Text("Crop")
-                        .font(.subheadline.weight(.semibold))
-                    Button(isCropping ? "Cancel crop" : "Start crop") {
+                    AdjustSection(title: "Crop", expanded: sectionOpen("crop")) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Button(isCropping ? "Cancel crop" : "Start crop") {
                         isCropping.toggle()
                         cropRect = .zero
                         zoom = 1
@@ -1713,36 +1810,72 @@ private struct NumericSliderRow: View {
                         isCropping = false
                         cropRect = .zero
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(!isCropping || cropRect.width < 0.01)
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            .disabled(!isCropping || cropRect.width < 0.01)
+                        }
+                    }
 
                     Divider()
 
-                    Button("Make Collage from folder…") {
-                        NotificationCenter.default.post(name: .galleriaMakeCollage, object: nil)
+                    AdjustSection(title: "More", expanded: sectionOpen("more")) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Button("Make Collage from folder…") {
+                                NotificationCenter.default.post(name: .galleriaMakeCollage, object: nil)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .help("Open Collage Maker")
+                        }
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .help("Open Collage Maker")
-
-                    Button("Reset all edits", role: .destructive) {
-                        recipe = .identity
-                        commit()
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-
-                    Text("Edits are non-destructive — your original file is never modified. Use ⌘E to export with edits baked in.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(10)
             }
+
+            // Persistent footer — Save and Reset are always visible, never
+            // hidden inside a collapsed section.
+            Divider().opacity(0.4)
+            VStack(alignment: .leading, spacing: 5) {
+                Button { saveAdjustedCopy() } label: {
+                    Label("Save Copy…", systemImage: "doc.badge.plus")
+                }
+                .buttonStyle(.borderedProminent).controlSize(.small)
+                .help("Save a copy with your edits baked in — original is untouched")
+
+                Button { saveToLibrary() } label: {
+                    Label("Save to Library", systemImage: "folder.badge.plus")
+                }
+                .buttonStyle(.bordered).controlSize(.small)
+                .help("Save the edited copy into Galleria Exports so it appears in the library")
+
+                Button { showReplaceConfirm = true } label: {
+                    Label("Replace Original…", systemImage: "square.and.arrow.down")
+                }
+                .buttonStyle(.bordered).controlSize(.small)
+                .disabled(recipe.isIdentity)
+                .help("Bake edits into the original file (a backup copy is kept)")
+
+                HStack(spacing: 6) {
+                    Button("Reset All") {
+                        recipe = .identity
+                        commit()
+                    }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .foregroundStyle(.red)
+                    .help("Discard all edits on this photo")
+                    Spacer(minLength: 0)
+                }
+
+                if !saveStatus.isEmpty {
+                    Text(saveStatus).font(.caption2).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
         }
         .frame(width: 248)
-        .frame(maxHeight: 560)
+        .frame(maxHeight: 620)
         .glassSurface(cornerRadius: 18)
     }
 
@@ -2182,8 +2315,135 @@ private struct NumericSliderRow: View {
 
     private func commit() {
         guard let p = photo else { return }
+        // Record the previous state as one undo step. Rapid slider changes are
+        // coalesced into a single step so one drag = one undo.
+        if recipe != lastCommittedRecipe {
+            let now = Date()
+            if recipeHistory.isEmpty || now.timeIntervalSince(lastCommitTime) > 0.5 {
+                recipeHistory.append(lastCommittedRecipe)
+                if recipeHistory.count > 60 { recipeHistory.removeFirst() }
+            }
+            recipeRedo.removeAll()
+            lastCommittedRecipe = recipe
+            lastCommitTime = now
+        }
         library.saveEdit(recipe, for: p.id)
         reloadImage()
+    }
+
+    /// Applies a recipe from undo/redo without touching the history stacks.
+    private func applyRecipe(_ r: EditRecipe) {
+        recipe = r
+        lastCommittedRecipe = r
+        guard let p = photo else { return }
+        library.saveEdit(r, for: p.id)
+        reloadImage()
+    }
+
+    private func undoEdit() {
+        guard let previous = recipeHistory.popLast() else { return }
+        recipeRedo.append(recipe)
+        applyRecipe(previous)
+        library.flash("Undo", seconds: 1.5)
+    }
+
+    private func redoEdit() {
+        guard let next = recipeRedo.popLast() else { return }
+        recipeHistory.append(recipe)
+        applyRecipe(next)
+        library.flash("Redo", seconds: 1.5)
+    }
+
+    /// New photo: start a fresh history (its edits are loaded separately).
+    private func resetEditHistory() {
+        recipeHistory.removeAll()
+        recipeRedo.removeAll()
+        lastCommittedRecipe = recipe
+        lastCommitTime = .distantPast
+    }
+
+    // MARK: - Save adjusted copies
+
+    private var exportFolder: URL {
+        FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Galleria Exports", isDirectory: true)
+    }
+
+    /// Saves a full-resolution copy with edits baked in wherever the user
+    /// chooses. The original file is never touched.
+    private func saveAdjustedCopy() {
+        guard let p = photo else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\( (p.filename as NSString).deletingPathExtension )-edited.png"
+        panel.allowedContentTypes = [.png, .jpeg]
+        panel.message = "Save a copy with your edits baked in (original stays untouched)"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        saveStatus = "Saving…"
+        let recipeSnapshot = recipe
+        let path = p.path
+        let isJPEG = url.pathExtension.lowercased() == "jpg" || url.pathExtension.lowercased() == "jpeg"
+        DispatchQueue.global(qos: .userInitiated).async {
+            let ok = Editor.export(path: path, recipe: recipeSnapshot, to: url,
+                                   maxPixel: 6000, quality: isJPEG ? 0.92 : 1.0)
+            DispatchQueue.main.async {
+                saveStatus = ok ? "Saved copy to \(url.lastPathComponent)" : "Save failed — check file permissions"
+            }
+        }
+    }
+
+    /// Saves the edited copy into the watched Galleria Exports folder so it
+    /// appears in the library automatically a second later.
+    private func saveToLibrary() {
+        guard let p = photo else { return }
+        try? FileManager.default.createDirectory(at: exportFolder, withIntermediateDirectories: true)
+        let stem = (p.filename as NSString).deletingPathExtension
+        var dest = exportFolder.appendingPathComponent("\(stem)-edited.png")
+        var n = 1
+        while FileManager.default.fileExists(atPath: dest.path) {
+            dest = exportFolder.appendingPathComponent("\(stem)-edited-\(n).png")
+            n += 1
+        }
+        saveStatus = "Saving…"
+        let recipeSnapshot = recipe
+        let path = p.path
+        DispatchQueue.global(qos: .userInitiated).async {
+            let ok = Editor.export(path: path, recipe: recipeSnapshot, to: dest,
+                                   maxPixel: 6000, quality: 1.0)
+            DispatchQueue.main.async {
+                saveStatus = ok ? "Saved to Galleria Exports — appears in library shortly" : "Save failed"
+            }
+        }
+    }
+
+    /// Bakes the edits into the original file, keeping a timestamped backup
+    /// beside it first. Confirmation is requested by the caller.
+    private func replaceOriginal() {
+        guard let p = photo else { return }
+        let original = URL(fileURLWithPath: p.path)
+        let backup = original.deletingPathExtension()
+            .appendingPathExtension("\(original.pathExtension).galleria-backup-\(Int(Date().timeIntervalSince1970))")
+        saveStatus = "Replacing original…"
+        let recipeSnapshot = recipe
+        let path = p.path
+        DispatchQueue.global(qos: .userInitiated).async {
+            // Keep a backup first — never lose the original pixels.
+            try? FileManager.default.copyItem(at: original, to: backup)
+            let tmp = original.deletingLastPathComponent()
+                .appendingPathComponent(".\(UUID().uuidString).\(original.pathExtension)")
+            let ok = Editor.export(path: path, recipe: recipeSnapshot, to: tmp,
+                                   maxPixel: 6000, quality: 0.92)
+            if ok {
+                _ = try? FileManager.default.replaceItemAt(original, withItemAt: tmp)
+            } else {
+                try? FileManager.default.removeItem(at: tmp)
+            }
+            DispatchQueue.main.async {
+                saveStatus = ok
+                    ? "Original updated — backup at \(backup.lastPathComponent)"
+                    : "Replace failed — original untouched"
+                if ok { reloadImage() }
+            }
+        }
     }
 
     private func resetView() {
@@ -2196,6 +2456,9 @@ private struct NumericSliderRow: View {
         hiResTask?.cancel()
         hiResTask = nil
         hiResRendered = false
+        recipeHistory.removeAll()
+        recipeRedo.removeAll()
+        lastCommitTime = .distantPast
     }
 
     /// Decode cap for the on-screen render. The first paint uses 3000px (fast
@@ -2248,6 +2511,9 @@ private struct NumericSliderRow: View {
             await MainActor.run {
                 guard photo?.id == p.id else { return }
                 recipe = r
+                lastCommittedRecipe = r
+                recipeHistory.removeAll()
+                recipeRedo.removeAll()
                 DispatchQueue.global(qos: .userInitiated).async {
                     let img = Editor.render(path: path, recipe: r, maxPixel: 3000)
                     let meta = Imaging.exif(path: path)
@@ -2369,6 +2635,13 @@ private struct NumericSliderRow: View {
             case 34: showInfo.toggle(); return nil             // i
             case 14: showEdit.toggle(); return nil             // e
             case 1: toggleSlideshow(); return nil              // s
+            case 6:                                            // z — undo / redo with ⌘
+                if event.modifierFlags.contains(.command) {
+                    if event.modifierFlags.contains(.shift) { redoEdit() }
+                    else { undoEdit() }
+                    return nil
+                }
+                return event
             case 47:                                           // . — favorite
                 if let p = photo {
                     library.setFavorite([p.id], favorite: !p.favorite)
